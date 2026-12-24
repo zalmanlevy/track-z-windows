@@ -300,6 +300,7 @@ ipcMain.on('theme', (_, t) => { if (!['auto', 'light', 'dark'].includes(t)) retu
 function now(next) { update = next; say('update', update); }
 /** When it last looked, or started: that look has a time of its own. */
 let looked = Date.now();
+const began = looked;
 /** Whether opening the window is worth a look. One that failed, as with no internet, is tried again sooner. */
 const due = () => Date.now() - looked > (update.phase === 'failed' ? 5 : 60) * 60_000;
 /** Each look is as the first after starting: on a new connection, with nothing kept from the last. (On Dec 24, 2026 "Check now" didn't find a version that was a minute old, and it did once started again.) */
@@ -328,7 +329,8 @@ function updates() {
   autoUpdater.on('download-progress', ({ percent }) => { if (update.phase === 'getting' && Math.round(percent) !== update.percent) now({ ...update, percent: Math.round(percent) }); });
   autoUpdater.on('update-downloaded', ({ version }) => now({ phase: 'ready', version }));
   autoUpdater.on('error', (err) => { log('update', err); unlessReady({ phase: 'failed', version: update.version }); });
-  if (app.isPackaged) { setTimeout(check, FIRST_LOOK); setInterval(check, LOOK_EVERY); }
+  // Not when it has looked by then, as when one pressed "Check now".
+  if (app.isPackaged) { setTimeout(() => { if (looked === began) void check(); }, FIRST_LOOK); setInterval(check, LOOK_EVERY); }
 }
 ipcMain.handle('update', () => update);
 ipcMain.on('look', () => { if (app.isPackaged) check(); else now({ phase: 'none', at: Date.now() }); });

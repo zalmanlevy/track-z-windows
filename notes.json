@@ -6,7 +6,10 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
-  "1.0.9": ["Your entries are easier to read: thicker letters, a little further apart"],
+  "1.0.9": [
+    "Your entries are easier to read: thicker letters, a little further apart",
+    "Everything you can type in is a grey box now, also when you add or edit time"
+  ],
   "1.0.8": [
     "Add time, beside List and Calendar, for what you didn’t start a timer for",
     "A soft shadow at the bottom of a pop-up too, where more is under it"
