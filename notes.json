@@ -6,6 +6,10 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.8": [
+    "Add time, beside List and Calendar, for what you didn’t start a timer for",
+    "A soft shadow at the bottom of a pop-up too, where more is under it"
+  ],
   "1.0.7": ["The logo at the top left is a menu: zoom, check for updates, what’s new and quit"],
   "1.0.6": [
     "Uses less memory, most of all while it is closed",
