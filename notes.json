@@ -6,6 +6,10 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.4": [
+    "Sign in or sign up with your email, right in this window",
+    "Set a password in Settings"
+  ],
   "1.0.3": [
     "Updates install right from Settings, with the button that found them",
     "The (i) goes away as soon as the mouse leaves it"
