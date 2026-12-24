@@ -127,6 +127,7 @@ function zoom(way) {
   if (by === 1) return;
   save({ zoom: next });
   sized();
+  say('settings', shared());
   if (win.isMaximized()) return;
   const b = win.getBounds(), { workArea: a } = screen.getDisplayMatching(b);
   const width = Math.min(Math.round(b.width * by), a.width), height = Math.min(Math.round(b.height * by), a.height);
@@ -262,7 +263,7 @@ function keys(on = true) {
   try { taken = !globalShortcut.register(settings.keys, toggle); } catch (err) { log('shortcut', err); taken = true; }
 }
 function login() { if (WINDOWS && app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.login, path: process.execPath, args: ['--hidden'] }); }
-const shared = () => ({ keys: settings.keys, taken, login: settings.login, stay: settings.stay, away: settings.away, taskbar: settings.taskbar });
+const shared = () => ({ keys: settings.keys, taken, login: settings.login, stay: settings.stay, away: settings.away, taskbar: settings.taskbar, zoom: settings.zoom });
 
 ipcMain.on('first', (e) => { e.returnValue = { version: app.getVersion(), updated: news }; });
 ipcMain.on('tell', (_, s) => { state = s; redraw(); });
@@ -279,6 +280,14 @@ ipcMain.handle('set', (_, patch) => {
 });
 ipcMain.on('recording', (_, on) => keys(!on));
 ipcMain.on('hide', () => hide());
+ipcMain.on('quit', () => app.quit());
+ipcMain.on('zoom', (_, way) => { if ([-1, 0, 1].includes(way)) zoom(way); });
+ipcMain.handle('notes', () => {
+  try {
+    const n = (v) => v.split('.').reduce((x, y) => x * 1000 + Number(y), 0);
+    return Object.entries(JSON.parse(fs.readFileSync(path.join(__dirname, 'notes.json'), 'utf8'))).map(([version, notes]) => ({ version, notes })).sort((x, y) => n(y.version) - n(x.version));
+  } catch (err) { log('notes', err); return []; }
+});
 ipcMain.on('open', (_, url) => outside(String(url)));
 ipcMain.on('theme', (_, t) => { if (!['auto', 'light', 'dark'].includes(t)) return; if (t !== settings.theme) save({ theme: t }); nativeTheme.themeSource = t === 'auto' ? 'system' : t; });
 

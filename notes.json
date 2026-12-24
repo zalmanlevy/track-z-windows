@@ -6,6 +6,7 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.7": ["The logo at the top left is a menu: zoom, check for updates, what’s new and quit"],
   "1.0.6": [
     "Uses less memory, most of all while it is closed",
     "Looks for a new version when you open the window, at most once an hour",

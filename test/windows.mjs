@@ -97,6 +97,11 @@ check('no part of it is for a graphics card', !parts.some(([n, mb]) => /gpu/i.te
 const at = await app.evaluate(({ BrowserWindow, screen }) => { const w = BrowserWindow.getAllWindows()[0], b = w.getBounds(); return screen.dipToScreenPoint({ x: b.x + 120, y: b.y + 14 }); });
 const native = `Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,int e); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string n); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);'`;
 const rightClick = () => /True/.test(ps(`${native}; [W.U]::SetCursorPos(${at.x},${at.y}) | Out-Null; [W.U]::mouse_event(8,0,0,0,0); [W.U]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 900; [W.U]::IsWindowVisible([W.U]::FindWindow('#32768', $null))`));
+// The logo is in the row the window is dragged by, and still has to hear a click.
+const lg = await app.evaluate(({ BrowserWindow, screen }) => { const b = BrowserWindow.getAllWindows()[0].getBounds(); return screen.dipToScreenPoint({ x: b.x + 21, y: b.y + 18 }); });
+ps(`${native}; [W.U]::SetCursorPos(${lg.x},${lg.y}) | Out-Null; [W.U]::mouse_event(2,0,0,0,0); [W.U]::mouse_event(4,0,0,0,0)`);
+const menuIn = () => page.evaluate(() => document.querySelector('[role=menu]')?.innerText ?? ''); check('a click on the logo opens its menu', await until(async () => /Zoom[\s\S]*What’s new[\s\S]*Quit Track Z/.test(await menuIn()), 5000), await menuIn()); shoot('3-logo');
+await page.keyboard.press('Escape'); await until(async () => !(await menuIn()), 3000);
 const none = !rightClick(); shoot('3-right-click');
 await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].removeAllListeners('system-context-menu'); });
 if (rightClick()) { shoot('3-right-click-before'); check('a right-click on the top brings up no menu', none); } else console.log('  --  Windows’ menu can’t be seen from here, so its absence says nothing');

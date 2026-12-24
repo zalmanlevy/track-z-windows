@@ -16,6 +16,9 @@ contextBridge.exposeInMainWorld('trackz', {
   look: () => ipcRenderer.send('look'),
   restart: () => ipcRenderer.send('restart'),
   hide: () => ipcRenderer.send('hide'),
+  quit: () => ipcRenderer.send('quit'),
+  zoom: (way) => ipcRenderer.send('zoom', way),
+  notes: () => ipcRenderer.invoke('notes'),
   open: (url) => ipcRenderer.send('open', url),
   theme: (t) => ipcRenderer.send('theme', t),
   on: (what, f) => {
