@@ -67,13 +67,18 @@ if (await until(async () => (await zoom()).focused, 4000)) {
     keys('^0'); check('and Ctrl and 0 as it was', await until(async () => (await zoom()).is === 100, 5000), await zoom());
 } else console.log('  --  the window can’t be given the keyboard here, so Ctrl and + wasn’t tried');
 
-// On the taskbar too, also while it is closed.
+// The X and the shortcut close it: off the taskbar too, with the icon by the clock left. Only minimize leaves it there.
 const how = () => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return { shown: w.isVisible(), down: w.isMinimized() }; });
 await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
-check('the X leaves its icon on the taskbar', await until(async () => { const h = await how(); return !h.shown && h.down; }, 5000), await how()); shoot('2-closed');
+check('the X closes it, and doesn’t only minimize it', await until(async () => { const h = await how(); return !h.shown && !h.down; }, 5000), await how()); shoot('2-closed');
 await app.evaluate(() => { globalThis.trackz.show(); }); check('and it opens again', await until(async () => { const h = await how(); return h.shown && !h.down; }, 5000), await how());
+await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setAlwaysOnTop(true); w.focus(); w.setAlwaysOnTop(false); });
+if (await until(async () => (await zoom()).focused, 4000)) {
+    keys('^%t'); check('Ctrl Alt T closes it as the X does', await until(async () => { const h = await how(); return !h.shown && !h.down; }, 5000), await how());
+    keys('^%t'); check('and opens it', await until(async () => { const h = await how(); return h.shown && !h.down; }, 5000), await how());
+} else console.log('  --  the window can’t be given the keyboard here, so the shortcut wasn’t pressed');
 await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].minimize(); }); await until(async () => (await how()).down, 4000);
-await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].restore(); }); check('by its icon there as well', await until(async () => (await how()).shown, 5000), await how());
+await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].restore(); }); check('minimized, it opens by its icon on the taskbar', await until(async () => (await how()).shown, 5000), await how());
 
 // What comes up over the icon. A timer is pretended, as nobody is signed in here.
 await app.evaluate(({ ipcMain, BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.hide(); ipcMain.emit('tell', {}, { signedIn: true, day: '', tracked: 0, last: 'Invoices', running: { description: 'December invoices', project: 'Bookkeeping', client: 'Harbor Dental', color: '#2A78D6', startedAt: Date.now() - 1334e3, clientFirst: false } }); });

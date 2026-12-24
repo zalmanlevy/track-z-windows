@@ -28,7 +28,7 @@ const waiting = []; // what it is told once it is
 
 const file = (name) => path.join(app.getPath('userData'), name);
 // It doesn't close when something else is clicked until that is asked for, and it is on the taskbar too (owner, Dec 24, 2026).
-const START = { keys: 'Control+Alt+T', login: true, away: false, taskbar: true, theme: 'auto', zoom: 1, bounds: null, version: null };
+const START = { keys: 'Control+Alt+T', login: true, stay: true, away: false, taskbar: true, theme: 'auto', zoom: 1, bounds: null, version: null };
 let settings = START;
 function load() { try { settings = { ...START, ...JSON.parse(fs.readFileSync(file('settings.json'), 'utf8')) }; } catch { settings = { ...START }; } }
 function save(patch) {
@@ -92,22 +92,21 @@ function open(first) {
   win.webContents.on('zoom-changed', (_, way) => zoom(way === 'in' ? 1 : -1)); // Ctrl and the wheel
   win.webContents.on('did-finish-load', () => { sized(); ready = true; win.webContents.send(win.isVisible() ? 'shown' : 'hidden'); for (const [what, x] of waiting.splice(0)) win.webContents.send(what, x); });
   win.webContents.on('render-process-gone', (_, d) => { log('page gone', d); ready = false; if (d.reason !== 'clean-exit') setTimeout(() => win && !win.isDestroyed() && win.reload(), 500); });
-  // Only the window closes. The icon stays, and so does a running timer.
-  win.on('close', (e) => { if (!quitting) { e.preventDefault(); hide(); } });
+  // The X only closes the window, and the icon by the clock stays, unless it is asked in Settings to quit. A timer runs on either way.
+  win.on('close', (e) => { if (quitting) return; e.preventDefault(); if (settings.stay) hide(); else setImmediate(() => app.quit()); /* Not in here: a close that is turned down calls the quitting off. */ });
   // With no icon on the taskbar there is nothing to bring a minimized window back by.
   win.on('minimize', () => { if (settings.taskbar) say('hidden'); else hide(); });
-  // By its icon there. A click on that takes the focus first, which may have just closed it: then it stays closed.
-  win.on('restore', () => { if (Date.now() - lost < 400) { lost = 0; win.minimize(); } else seen(); });
+  // By its icon there, which is a new one each time it opens and has to be told again that a timer runs.
+  win.on('restore', seen);
+  win.on('show', redraw);
   let gone = null;
   win.on('blur', () => { clearTimeout(gone); if (settings.away) gone = setTimeout(() => { if (win.isVisible() && !win.isFocused() && !win.webContents.isDevToolsFocused()) { hide(); lost = Date.now(); } }, 80); });
   win.on('focus', () => clearTimeout(gone));
   const moved = () => { if (win.isVisible() && !win.isMaximized() && !win.isMinimized()) save({ bounds: win.getBounds() }); };
   win.on('moved', moved); win.on('resized', moved);
   void win.loadURL('app://trackz/');
-  win.once('ready-to-show', () => { if (first) show(); else if (stays()) win.minimize(); });
+  win.once('ready-to-show', () => { if (first) show(); });
 }
-/** Whether its icon stays on the taskbar while it is closed: then it is minimized instead of gone. */
-const stays = () => WINDOWS && settings.taskbar;
 let toldAt = 0;
 function seen() { if (Date.now() - toldAt > 300) say('shown'); toldAt = Date.now(); }
 const ZOOMS = [0.75, 0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
@@ -139,8 +138,8 @@ function show() {
   win.show(); win.focus();
   seen();
 }
+/** Closed, by the X, the shortcut or a click elsewhere: gone from the taskbar too, and only the icon by the clock is left (owner, Dec 24, 2026: not minimized, and not quit). */
 function hide() {
-  if (stays()) { if (!win.isMinimized()) win.minimize(); return; }
   if (win.isMinimized()) win.restore();
   win.hide(); say('hidden');
 }
@@ -232,14 +231,14 @@ function keys(on = true) {
   try { taken = !globalShortcut.register(settings.keys, toggle); } catch (err) { log('shortcut', err); taken = true; }
 }
 function login() { if (WINDOWS && app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.login, path: process.execPath, args: ['--hidden'] }); }
-const shared = () => ({ keys: settings.keys, taken, login: settings.login, away: settings.away, taskbar: settings.taskbar });
+const shared = () => ({ keys: settings.keys, taken, login: settings.login, stay: settings.stay, away: settings.away, taskbar: settings.taskbar });
 
 ipcMain.on('first', (e) => { e.returnValue = { version: app.getVersion(), updated: news }; });
 ipcMain.on('tell', (_, s) => { state = s; redraw(); });
 ipcMain.handle('settings', shared);
 ipcMain.handle('set', (_, patch) => {
   const next = {};
-  for (const k of ['login', 'away', 'taskbar']) if (typeof patch?.[k] === 'boolean') next[k] = patch[k];
+  for (const k of ['login', 'stay', 'away', 'taskbar']) if (typeof patch?.[k] === 'boolean') next[k] = patch[k];
   if (typeof patch?.keys === 'string') next.keys = patch.keys;
   save(next);
   if ('keys' in next) keys();
