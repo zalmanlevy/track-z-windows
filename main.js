@@ -1,0 +1,281 @@
+// Track Z for Windows: an icon by the clock, and one small window over it with
+// the timer. The window is Track Z's own screens (../app/src/desk), built with
+// the website and put in `ui/`, so it opens with no internet. This file is the
+// rest: the icon, what comes up over it, its menu, the shortcut, Windows'
+// settings, and updating. It follows Math Pad X, which works the same way.
+const { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, screen, globalShortcut, shell, protocol } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { autoUpdater } = require('electron-updater');
+
+const WINDOWS = process.platform === 'win32';
+const SITE = 'https://toggl.zalmanlevy.com';
+const SCHEME = 'trackz'; // where Google's sign-in comes back to, as on the phone
+const SIZE = { width: 384, height: 622 }, LEAST = { width: 340, height: 460 };
+const BAR = 36; // the row with the window's own buttons, as in app/src/desk/Window.web.tsx
+const FIRST_LOOK = 30 * 1000, LOOK_EVERY = 4 * 60 * 60 * 1000;
+const GROUND = { light: '#F5F5F3', dark: '#111216' }, INK = { light: '#16181D', dark: '#F2F3F5' };
+
+let win = null, tray = null, hover = null;
+let quitting = false;
+/** What the page says of the timer (app/src/desk/bridge.ts, DeskState). */
+let state = { signedIn: false, running: null, day: '', tracked: 0, last: null };
+let update = { phase: 'idle' };
+let ready = false; // the page is there to be told things
+const waiting = []; // what it is told once it is
+
+// ── What is kept on this computer ──────────────────────────────────────────
+
+const file = (name) => path.join(app.getPath('userData'), name);
+const START = { keys: 'Control+Alt+T', login: true, away: true, taskbar: false, theme: 'auto', bounds: null, version: null };
+let settings = START;
+function load() { try { settings = { ...START, ...JSON.parse(fs.readFileSync(file('settings.json'), 'utf8')) }; } catch { settings = { ...START }; } }
+function save(patch) {
+  settings = { ...settings, ...patch };
+  // Written beside it first, so a computer that goes off halfway leaves the old one whole.
+  try { fs.writeFileSync(file('settings.new'), JSON.stringify(settings, null, 2)); fs.renameSync(file('settings.new'), file('settings.json')); } catch (err) { log('settings', err); }
+}
+function log(what, x) {
+  try {
+    const to = file('track-z.log');
+    if (fs.existsSync(to) && fs.statSync(to).size > 500_000) fs.renameSync(to, file('track-z.old.log'));
+    fs.appendFileSync(to, `[${new Date().toISOString()}] ${what} ${x instanceof Error ? x.stack : typeof x === 'string' ? x : JSON.stringify(x)}\n`);
+  } catch { /* Not worth stopping for. */ }
+}
+
+// ── The window ─────────────────────────────────────────────────────────────
+
+const look = () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
+const buttons = () => ({ color: GROUND[look()], symbolColor: INK[look()], height: BAR });
+function say(what, x) { if (win && ready) win.webContents.send(what, x); else waiting.push([what, x]); }
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+// Its own address, so it has a place of its own to keep things in, and nothing else of the disk can be asked for.
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+function serve() {
+  const root = path.join(__dirname, 'ui');
+  const rules = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://toggl.zalmanlevy.com" + (app.isPackaged ? '' : ' http://127.0.0.1:* ws://127.0.0.1:*');
+  protocol.handle('app', (req) => {
+    let at = path.normalize(path.join(root, decodeURIComponent(new URL(req.url).pathname)));
+    if (at !== root && !at.startsWith(root + path.sep)) return new Response('', { status: 403 });
+    if (!path.extname(at)) at = path.join(root, 'index.html');
+    try { return new Response(fs.readFileSync(at), { headers: { 'Content-Type': TYPES[path.extname(at)] || 'application/octet-stream', 'Content-Security-Policy': rules } }); } catch { return new Response('', { status: 404 }); }
+  });
+}
+
+/** Over the clock, at the bottom right; or where it was put, while that is still on a screen. */
+function place() {
+  const at = settings.bounds;
+  if (at && screen.getAllDisplays().some(({ workArea: a }) => at.x + at.width > a.x + 60 && at.x < a.x + a.width - 60 && at.y >= a.y - 10 && at.y < a.y + a.height - BAR)) return at;
+  const { workArea: a } = screen.getPrimaryDisplay();
+  const width = Math.min(at?.width ?? SIZE.width, a.width - 24), height = Math.min(at?.height ?? SIZE.height, a.height - 24);
+  return { width, height, x: a.x + a.width - width - 12, y: a.y + a.height - height - 12 };
+}
+
+function open(first) {
+  win = new BrowserWindow({
+    ...place(), minWidth: LEAST.width, minHeight: LEAST.height, show: false, title: 'Track Z', icon: path.join(__dirname, 'assets', WINDOWS ? 'icon.ico' : 'icon.png'),
+    // Windows draws minimize, maximize and close itself, over the page's own first row.
+    titleBarStyle: 'hidden', titleBarOverlay: buttons(), backgroundColor: GROUND[look()], skipTaskbar: !settings.taskbar, fullscreenable: false,
+    // Put away it still has to hear of a timer started on the phone, for the icon. It stands still then, so that costs next to nothing.
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
+  });
+  win.removeMenu();
+  win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://trackz/')) { e.preventDefault(); outside(url); } });
+  win.webContents.on('did-finish-load', () => { ready = true; win.webContents.send(win.isVisible() ? 'shown' : 'hidden'); for (const [what, x] of waiting.splice(0)) win.webContents.send(what, x); });
+  win.webContents.on('render-process-gone', (_, d) => { log('page gone', d); ready = false; if (d.reason !== 'clean-exit') setTimeout(() => win && !win.isDestroyed() && win.reload(), 500); });
+  // Only the window closes. The icon stays, and so does a running timer.
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); hide(); } });
+  // With no icon on the taskbar there is nothing to bring a minimized window back by.
+  win.on('minimize', () => { if (!settings.taskbar) hide(); });
+  let gone = null;
+  win.on('blur', () => { clearTimeout(gone); if (settings.away) gone = setTimeout(() => { if (win.isVisible() && !win.isFocused() && !win.webContents.isDevToolsFocused()) { hide(); lost = Date.now(); } }, 80); });
+  win.on('focus', () => clearTimeout(gone));
+  const moved = () => { if (win.isVisible() && !win.isMaximized() && !win.isMinimized()) save({ bounds: win.getBounds() }); };
+  win.on('moved', moved); win.on('resized', moved);
+  void win.loadURL('app://trackz/');
+  if (first) win.once('ready-to-show', show);
+}
+/** When it last closed because something else was clicked. */
+let lost = 0;
+function show() {
+  over(false);
+  if (win.isMinimized()) win.restore();
+  if (!win.isMaximized() && !win.isVisible()) win.setBounds(place());
+  win.show(); win.focus();
+  say('shown');
+}
+function hide() { if (win.isMinimized()) win.restore(); win.hide(); say('hidden'); }
+const toggle = () => (win.isVisible() && win.isFocused() ? hide() : show());
+/** Only the web, in the person's own browser. */
+function outside(url) { if (/^https:\/\//i.test(url) || (!app.isPackaged && url.startsWith('http://127.0.0.1:'))) void shell.openExternal(url); }
+
+// ── The icon by the clock ──────────────────────────────────────────────────
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** Grey, and in color while a timer runs (owner's pick, Dec 24, 2026). Whether the taskbar is dark is a choice of its own in Windows. */
+function icon() {
+  const dark = nativeTheme.shouldUseDarkColorsForSystemIntegratedUI ?? nativeTheme.shouldUseDarkColors;
+  return nativeImage.createFromPath(path.join(__dirname, 'assets', `tray-${state.running ? 'on' : 'off'}-${dark ? 'dark' : 'light'}.${WINDOWS ? 'ico' : 'png'}`));
+}
+let drawn = '';
+function redraw() {
+  const now = `${!!state.running}${nativeTheme.shouldUseDarkColorsForSystemIntegratedUI ?? nativeTheme.shouldUseDarkColors}`;
+  if (tray && now !== drawn) { drawn = now; tray.setImage(icon()); }
+  if (win && WINDOWS) win.setOverlayIcon(state.running && settings.taskbar ? nativeImage.createFromPath(path.join(__dirname, 'assets', 'running.png')) : null, state.running ? 'A timer is running' : '');
+}
+function menu() {
+  const { running, last, signedIn } = state;
+  const short = (t) => (t.length > 34 ? `${t.slice(0, 33)}…` : t).replace(/&/g, '&&');
+  return Menu.buildFromTemplate([
+    ...(update.phase === 'ready' ? [{ label: 'Restart to update', click: restart }, { type: 'separator' }] : []),
+    ...(signedIn && running ? [{ label: 'Stop', click: () => say('do', 'stop') }] : signedIn && last ? [{ label: `Start “${short(last)}”`, click: () => say('do', 'again') }] : []),
+    { label: win.isVisible() ? 'Close Track Z' : 'Open Track Z', click: () => (win.isVisible() ? hide() : show()) },
+    { label: 'Open the website', click: () => outside(SITE) },
+    ...(signedIn ? [{ label: 'Settings', click: () => { show(); say('do', 'settings'); } }] : []),
+    { type: 'separator' },
+    { label: 'Quit', click: () => app.quit() },
+  ]);
+}
+function stand() {
+  tray = new Tray(icon());
+  drawn = '';
+  // A click on it takes the window's focus first, which may have just closed it: then it stays closed.
+  tray.on('click', () => { over(false); if (Date.now() - lost > 400) toggle(); lost = 0; });
+  tray.on('right-click', () => { over(false); tray.popUpContextMenu(menu()); });
+  let soon = null;
+  tray.on('mouse-enter', () => { clearTimeout(soon); soon = setTimeout(() => over(true), 160); });
+  tray.on('mouse-leave', () => { clearTimeout(soon); over(false); });
+}
+
+/** What runs and since when, over the icon while the mouse is on it. It has a window of its own, made the first time and given up after a minute without. */
+let idle = null, watch = null;
+const WIDE = 336;
+function over(on) {
+  clearInterval(watch);
+  if (!on) {
+    if (!hover) return;
+    hover.webContents.send('hide'); hover.hide();
+    clearTimeout(idle);
+    idle = setTimeout(() => { hover?.destroy(); hover = null; }, 60_000);
+    return;
+  }
+  clearTimeout(idle);
+  if (win.isVisible()) return;
+  const send = () => hover?.webContents.send('show', { ...state, tracked: state.day === today() ? state.tracked : 0 });
+  if (!hover) {
+    hover = new BrowserWindow({ width: WIDE, height: 150, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, webPreferences: { preload: path.join(__dirname, 'hover.js'), contextIsolation: true, sandbox: true, spellcheck: false } });
+    hover.setAlwaysOnTop(true, 'pop-up-menu');
+    hover.setIgnoreMouseEvents(true);
+    hover.webContents.once('did-finish-load', send);
+    void hover.loadFile(path.join(__dirname, 'hover.html'));
+  } else send();
+  // The mouse can leave without the icon saying so, as when the icons hidden behind the arrow close.
+  watch = setInterval(() => { const p = screen.getCursorScreenPoint(), b = tray.getBounds(); if (b.width && (p.x < b.x - 4 || p.x > b.x + b.width + 4 || p.y < b.y - 4 || p.y > b.y + b.height + 4)) over(false); }, 400);
+}
+ipcMain.on('tall', (_, height) => {
+  if (!hover) return;
+  const b = tray.getBounds(), { workArea: a } = screen.getDisplayNearestPoint({ x: b.x, y: b.y });
+  const x = Math.round(Math.min(Math.max(b.x + b.width / 2 - WIDE / 2, a.x), a.x + a.width - WIDE));
+  // Over the icon, or under it when the taskbar is at the top.
+  const y = b.y + b.height / 2 > a.y + a.height / 2 ? Math.min(b.y, a.y + a.height) - height : Math.max(b.y + b.height, a.y);
+  hover.setBounds({ x, y: Math.round(y), width: WIDE, height: Math.ceil(height) });
+  hover.showInactive();
+});
+
+// ── The shortcut, and Windows' own settings ────────────────────────────────
+
+let taken = false;
+function keys(on = true) {
+  globalShortcut.unregisterAll();
+  if (!on) return;
+  try { taken = !globalShortcut.register(settings.keys, toggle); } catch (err) { log('shortcut', err); taken = true; }
+}
+function login() { if (WINDOWS && app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.login, path: process.execPath, args: ['--hidden'] }); }
+const shared = () => ({ keys: settings.keys, taken, login: settings.login, away: settings.away, taskbar: settings.taskbar });
+
+ipcMain.on('first', (e) => { e.returnValue = { version: app.getVersion(), updated: news }; });
+ipcMain.on('tell', (_, s) => { state = s; redraw(); });
+ipcMain.handle('settings', shared);
+ipcMain.handle('set', (_, patch) => {
+  const next = {};
+  for (const k of ['login', 'away', 'taskbar']) if (typeof patch?.[k] === 'boolean') next[k] = patch[k];
+  if (typeof patch?.keys === 'string') next.keys = patch.keys;
+  save(next);
+  if ('keys' in next) keys();
+  if ('login' in next) login();
+  if ('taskbar' in next) { win.setSkipTaskbar(!settings.taskbar); redraw(); }
+  return shared();
+});
+ipcMain.on('recording', (_, on) => keys(!on));
+ipcMain.on('hide', () => hide());
+ipcMain.on('open', (_, url) => outside(String(url)));
+ipcMain.on('theme', (_, t) => { if (!['auto', 'light', 'dark'].includes(t)) return; if (t !== settings.theme) save({ theme: t }); nativeTheme.themeSource = t === 'auto' ? 'system' : t; });
+
+// ── Updating ───────────────────────────────────────────────────────────────
+// A look 30 seconds after it starts and every four hours. A new one is fetched
+// while the person goes on, with how far it is on screen, and is put in only when
+// they press Restart, in the installer's own window, never out of sight.
+
+function now(next) { update = next; say('update', update); }
+function check() { if (app.isPackaged && update.phase !== 'getting' && update.phase !== 'looking') autoUpdater.checkForUpdates().catch(() => undefined); }
+function restart() {
+  if (update.phase !== 'ready') return;
+  quitting = true;
+  autoUpdater.quitAndInstall(false, true);
+}
+/** Kept once one is ready: looking again, or a bad connection, takes nothing away. */
+const unlessReady = (next) => { if (update.phase !== 'ready') now(next); };
+function updates() {
+  const to = (level) => (m) => log(`update ${level}`, m instanceof Error || typeof m === 'string' ? m : JSON.stringify(m));
+  autoUpdater.logger = { info: to('info'), warn: to('warn'), error: to('error'), debug: () => undefined };
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.on('checking-for-update', () => unlessReady({ phase: 'looking' }));
+  autoUpdater.on('update-not-available', () => unlessReady({ phase: 'none', at: Date.now() }));
+  autoUpdater.on('update-available', ({ version }) => { if (update.phase !== 'ready' || update.version !== version) now({ phase: 'getting', version, percent: 0 }); });
+  autoUpdater.on('download-progress', ({ percent }) => { if (update.phase === 'getting' && Math.round(percent) !== update.percent) now({ ...update, percent: Math.round(percent) }); });
+  autoUpdater.on('update-downloaded', ({ version }) => now({ phase: 'ready', version }));
+  autoUpdater.on('error', (err) => { log('update', err); unlessReady({ phase: 'failed', version: update.version }); });
+  if (app.isPackaged) { setTimeout(check, FIRST_LOOK); setInterval(check, LOOK_EVERY); }
+}
+ipcMain.handle('update', () => update);
+ipcMain.on('look', () => { if (app.isPackaged) check(); else now({ phase: 'none', at: Date.now() }); });
+ipcMain.on('restart', restart);
+/** What is new, the first time a newer version opens. */
+let news = null;
+function whatsNew() {
+  const v = app.getVersion();
+  if (settings.version && settings.version !== v) { let notes = []; try { notes = JSON.parse(fs.readFileSync(path.join(__dirname, 'notes.json'), 'utf8'))[v] ?? []; } catch { /* then it only says which */ } news = { version: v, notes }; }
+  if (settings.version !== v) save({ version: v });
+}
+
+// ── Starting ───────────────────────────────────────────────────────────────
+
+const linkIn = (argv) => argv.find((a) => a.startsWith(`${SCHEME}://`));
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  // Opened again: by the person, or by the browser with what Google said.
+  app.on('second-instance', (_, argv) => { const link = linkIn(argv); if (link) say('link', link); if (win) show(); });
+  void app.whenReady().then(() => {
+    if (WINDOWS) app.setAppUserModelId('com.zalmanlevy.trackz');
+    if (app.isPackaged) app.setAsDefaultProtocolClient(SCHEME);
+    load(); whatsNew();
+    nativeTheme.themeSource = settings.theme === 'auto' ? 'system' : settings.theme;
+    nativeTheme.on('updated', () => { if (win) { win.setBackgroundColor(GROUND[look()]); if (WINDOWS) win.setTitleBarOverlay(buttons()); } redraw(); });
+    serve();
+    // At the start of Windows only the icon shows.
+    open(!process.argv.includes('--hidden'));
+    stand(); keys(); login(); updates();
+    const link = linkIn(process.argv);
+    if (link) say('link', link);
+  });
+  // The first reading of what is new is the page's; opened again by itself it has nothing new to say.
+  app.on('window-all-closed', () => undefined);
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+}
+
+// For the tests, which can't press an icon by the clock (test/).
+if (!app.isPackaged || process.env.TRACKZ_TEST) globalThis.trackz = { autoUpdater, state: () => state, menu, over, at: () => tray.getBounds(), forget: () => { clearInterval(watch); hover?.destroy(); hover = null; } };

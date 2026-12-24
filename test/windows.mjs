@@ -1,0 +1,88 @@
+// On a real Windows, before a release (.github/workflows/release.yml): installs
+// an older version, looks at how it sits there, and has it find this one, fetch
+// it and be updated by it, as it will on somebody's computer. Pictures of the
+// screen go in shots/.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { _electron } from 'playwright-core';
+
+const NEW = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+const PORT = 8099;
+let bad = 0;
+const check = (what, ok, more) => { console.log(ok ? '  ok ' : ' BAD ', what, ok || more === undefined ? '' : JSON.stringify(more).slice(0, 900)); if (!ok) bad++; };
+const until = async (f, ms) => { const t = Date.now(); let v; do { try { v = await f(); } catch { v = null; } if (v) return v; await new Promise((r) => setTimeout(r, 250)); } while (Date.now() - t < ms); return v; };
+const ps = (command) => { const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' }); return `${r.stdout}${r.stderr}`.trim(); };
+fs.mkdirSync('shots', { recursive: true });
+const shoot = (name) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${path.resolve('shots', `${name}.png`)}')`);
+const running = () => ps('(Get-Process "Track Z" -ErrorAction SilentlyContinue | Measure-Object).Count') !== '0';
+
+// Installed quietly, only for this: a person sees its window.
+spawnSync(path.resolve('old', 'Track-Z-Setup.exe'), ['/S'], { stdio: 'inherit' });
+const programs = path.join(process.env.LOCALAPPDATA, 'Programs');
+const exe = await until(() => fs.readdirSync(programs).map((d) => path.join(programs, d, 'Track Z.exe')).find((f) => fs.existsSync(f)), 60_000);
+check('it installs without asking for an administrator', !!exe, fs.existsSync(programs) && fs.readdirSync(programs));
+if (!exe) process.exit(1);
+await until(() => fs.existsSync(path.join(path.dirname(exe), 'resources', 'app-update.yml')), 30_000);
+await new Promise((r) => setTimeout(r, 3000));
+ps('Stop-Process -Name "Track Z" -Force -ErrorAction SilentlyContinue');
+
+// The new version is handed out from here instead of from GitHub.
+http.createServer((req, res) => {
+    const f = path.join('release', path.basename(decodeURIComponent(new URL(req.url, 'http://x').pathname)));
+    if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    const size = fs.statSync(f).size;
+    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
+    const from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : size - 1;
+    res.writeHead(m ? 206 : 200, { 'Content-Length': to - from + 1, 'Accept-Ranges': 'bytes', ...(m && { 'Content-Range': `bytes ${from}-${to}/${size}` }) });
+    fs.createReadStream(f, { start: from, end: to }).pipe(res);
+}).listen(PORT, '127.0.0.1');
+fs.writeFileSync(path.join(path.dirname(exe), 'resources', 'app-update.yml'), `provider: generic\nurl: http://127.0.0.1:${PORT}/\nupdaterCacheDirName: track-z-updater\n`);
+
+const home = path.join(process.env.APPDATA, 'Track Z');
+const settings = () => JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
+const app = await _electron.launch({ executablePath: exe, env: { ...process.env, TRACKZ_TEST: '1' }, colorScheme: null });
+const page = await app.firstWindow();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+check('it opens, with its own screens', await until(async () => /Know where your time goes/.test(await page.evaluate(() => document.body.innerText)), 30_000), await page.evaluate(() => document.body.innerText).catch(String));
+const fonts = await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => /Geist/.test(f.family)).map((f) => f.status); });
+check('in its own letters', fonts.filter((x) => x === 'loaded').length >= 3 && !fonts.includes('error'), fonts);
+await new Promise((r) => setTimeout(r, 1500));
+shoot('1-open');
+const bounds = await app.evaluate(({ BrowserWindow, screen }) => ({ win: BrowserWindow.getAllWindows()[0].getBounds(), area: screen.getPrimaryDisplay().workArea, shown: BrowserWindow.getAllWindows()[0].isVisible() }));
+check('at the bottom right, by the clock', bounds.shown && Math.abs(bounds.win.x + bounds.win.width - (bounds.area.x + bounds.area.width)) < 20 && Math.abs(bounds.win.y + bounds.win.height - (bounds.area.y + bounds.area.height)) < 20, bounds);
+check('Google can come back to it', /Track Z\.exe/.test(ps('(Get-ItemProperty "HKCU:\\Software\\Classes\\trackz\\shell\\open\\command").\'(default)\'')), ps('reg query HKCU\\Software\\Classes\\trackz /s'));
+check('it starts with Windows, with only the icon', /Track Z\.exe.*--hidden/.test(ps('reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run')), ps('reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'));
+check('the shortcut is taken', await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+T')));
+
+// What comes up over the icon. A timer is pretended, as nobody is signed in here.
+await app.evaluate(({ ipcMain, BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.hide(); ipcMain.emit('tell', {}, { signedIn: true, day: '', tracked: 0, last: 'Invoices', running: { description: 'December invoices', project: 'Bookkeeping', client: 'Harbor Dental', color: '#2A78D6', startedAt: Date.now() - 1334e3, clientFirst: false } }); });
+const icon = await app.evaluate(() => globalThis.trackz.at());
+ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${Math.round(icon.x + icon.width / 2)},${Math.round(icon.y + icon.height / 2)})`);
+const [tip] = await Promise.all([app.waitForEvent('window', { timeout: 15_000 }).catch(() => null), app.evaluate(() => { globalThis.trackz.over(true); })]);
+check('what runs comes up over the icon', !!tip && await until(async () => /December invoices[\s\S]*Bookkeeping[\s\S]*0:22:/.test(await tip.evaluate(() => document.body.innerText)), 8000), icon);
+await new Promise((r) => setTimeout(r, 700)); shoot('2-over-the-icon');
+check('its menu', await app.evaluate(() => globalThis.trackz.menu().items.map((i) => i.label).filter(Boolean).join('|')) === 'Stop|Open Track Z|Open the website|Settings|Quit');
+check('no script errors', !errors.length, errors);
+
+// ── Updating ──
+await page.evaluate(() => window.trackz.look());
+const phase = () => page.evaluate(() => window.trackz.update());
+check('it finds the new version and fetches it by itself', (await until(async () => ['ready', 'failed'].includes((await phase()).phase), 120_000)) && (await phase()).phase === 'ready' && (await phase()).version === NEW, await phase());
+check('and installs nothing before Restart is pressed', running() && settings().version === '0.0.1', settings());
+await page.evaluate(() => window.trackz.restart()).catch(() => undefined);
+for (let i = 1; i <= 6; i++) { await new Promise((r) => setTimeout(r, 1500)); shoot(`3-updating-${i}`); }
+check('Restart puts it in, and it opens again as the new version', await until(() => settings().version === NEW && running(), 90_000), [fs.existsSync(home) && settings(), running()]);
+await new Promise((r) => setTimeout(r, 4000)); shoot('4-updated');
+const log = path.join(home, 'track-z.log');
+if (bad && fs.existsSync(log)) console.log(fs.readFileSync(log, 'utf8').slice(-6000));
+
+// ── Taking it off ──
+ps('Stop-Process -Name "Track Z" -Force -ErrorAction SilentlyContinue');
+const un = fs.readdirSync(path.dirname(exe)).find((f) => /^Uninstall.*\.exe$/i.test(f));
+spawn(path.join(path.dirname(exe), un), ['/S'], { detached: true, stdio: 'ignore' }).unref();
+check('uninstalled, nothing of it is left to open', await until(() => !fs.existsSync(exe) && !/trackz/.test(ps('reg query HKCU\\Software\\Classes /f trackz /k')), 60_000), ps('reg query HKCU\\Software\\Classes /f trackz /k'));
+console.log(bad ? `${bad} failed` : 'All of it works.');
+process.exit(bad ? 1 : 0);

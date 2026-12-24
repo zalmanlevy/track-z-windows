@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src app:">
+<title>Track Z</title>
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box;margin:0}
+html,body{background:transparent;overflow:hidden}
+body{padding:14px 18px 22px;font:15px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:light-dark(#16181D,#F2F3F5);user-select:none}
+#card{background:light-dark(#fff,#26282F);border-radius:14px;padding:13px 16px;box-shadow:0 0 0 1px light-dark(rgba(22,24,29,.08),rgba(255,255,255,.1)),0 8px 20px -6px rgba(0,0,0,.32)}
+#card>div{display:flex;align-items:center;gap:14px}
+#card>div+div{border-top:1px solid light-dark(rgba(22,24,29,.09),rgba(255,255,255,.1));margin-top:11px;padding-top:10px}
+.grow{flex:1;min-width:0}
+strong,em{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:600;font-style:normal}
+em{font-size:14px;margin-top:2px}
+.line{display:flex;align-items:baseline;gap:6px;font-size:14px;margin-top:1px}
+.dot{width:8px;height:8px;border-radius:3px;flex:none}
+.soft{color:light-dark(#6B7280,#A2A7B3);font-weight:400}
+.today{font-weight:600}
+b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+b i{font-style:normal;font-size:12px;font-weight:500;color:light-dark(#6B7280,#A2A7B3);margin-left:1px}
+</style>
+</head>
+<body><div id="card" role="status"></div></body>
+</html>

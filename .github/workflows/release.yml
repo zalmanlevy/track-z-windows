@@ -1,0 +1,93 @@
+# Builds the installer on a Windows machine, tries it there, and releases it.
+#
+# What it tries is the real thing: an older version is installed, finds this one,
+# fetches it, and is updated by it (test/windows.mjs). Only then is it released.
+# The file's name never has the version, so one link always gets the newest:
+#   releases/latest/download/Track-Z-Setup.exe
+#
+#   try_only   stop before releasing. The installer and pictures of it running
+#              are on the run's page either way.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      try_only:
+        description: 'Only try it, without releasing'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      # There is no certificate to sign it with.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      # An installed one only ever takes a higher version.
+      - name: Check the version
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version is three numbers, like 1.0.1 (got '$V')."; exit 1; }
+          LAST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          [[ "$LAST" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || LAST=v0.0.0
+          node -e '
+            const [a, b] = process.argv.slice(1).map((v) => v.replace(/^v/, "").split(".").map(Number));
+            const i = a.findIndex((n, i) => n !== b[i]);
+            process.exit(i >= 0 && a[i] > b[i] ? 0 : 1);
+          ' "$V" "$LAST" || { echo "::error::$V is not newer than $LAST, the last one released."; exit 1; }
+          echo "V=$V" >> "$GITHUB_ENV"
+
+      - name: Build an older one to update from
+        run: |
+          set -euo pipefail
+          cp package.json "$RUNNER_TEMP/package.json"
+          node -e 'const f = "./package.json", p = require(f); p.version = "0.0.1"; require("fs").writeFileSync(f, JSON.stringify(p, null, 2))'
+          npm run dist
+          mv release old
+          cp "$RUNNER_TEMP/package.json" package.json
+      - name: Build this one
+        run: npm run dist
+      - name: Install the older one and update it
+        run: node test/windows.mjs
+        timeout-minutes: 10
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Track-Z
+          path: |
+            shots/
+            release/Track-Z-Setup.exe
+            release/latest.yml
+          retention-days: 14
+
+      - name: Release it
+        if: ${{ !inputs.try_only }}
+        run: |
+          set -euo pipefail
+          node -p 'require("./notes.json")[process.env.V]?.map((n) => `- ${n}`).join("\n") ?? ""' > "$RUNNER_TEMP/notes.md"
+          gh release create "v$V" release/Track-Z-Setup.exe release/Track-Z-Setup.exe.blockmap release/latest.yml \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Track Z $V" --notes-file "$RUNNER_TEMP/notes.md" --latest
