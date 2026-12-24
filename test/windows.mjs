@@ -57,13 +57,31 @@ check('Google can come back to it', /Track Z\.exe/.test(ps('(Get-ItemProperty "H
 check('it starts with Windows, with only the icon', /Track Z\.exe.*--hidden/.test(ps('reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run')), ps('reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'));
 check('the shortcut is taken', await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+T')));
 
+// Larger and smaller, by keys pressed for real.
+const keys = (k) => ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${k}')`);
+const zoom = () => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return { is: Math.round(w.webContents.getZoomFactor() * 100), focused: w.isFocused(), width: w.getBounds().width }; });
+await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setAlwaysOnTop(true); w.focus(); w.setAlwaysOnTop(false); });
+if (await until(async () => (await zoom()).focused, 4000)) {
+    const was = await zoom();
+    keys('^{+}'); check('Ctrl and + makes it larger', await until(async () => { const z = await zoom(); return z.is === 115 && z.width > was.width; }, 5000), [was, await zoom()]); shoot('1-larger');
+    keys('^0'); check('and Ctrl and 0 as it was', await until(async () => (await zoom()).is === 100, 5000), await zoom());
+} else console.log('  --  the window can’t be given the keyboard here, so Ctrl and + wasn’t tried');
+
+// On the taskbar too, also while it is closed.
+const how = () => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return { shown: w.isVisible(), down: w.isMinimized() }; });
+await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+check('the X leaves its icon on the taskbar', await until(async () => { const h = await how(); return !h.shown && h.down; }, 5000), await how()); shoot('2-closed');
+await app.evaluate(() => { globalThis.trackz.show(); }); check('and it opens again', await until(async () => { const h = await how(); return h.shown && !h.down; }, 5000), await how());
+await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].minimize(); }); await until(async () => (await how()).down, 4000);
+await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].restore(); }); check('by its icon there as well', await until(async () => (await how()).shown, 5000), await how());
+
 // What comes up over the icon. A timer is pretended, as nobody is signed in here.
 await app.evaluate(({ ipcMain, BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.hide(); ipcMain.emit('tell', {}, { signedIn: true, day: '', tracked: 0, last: 'Invoices', running: { description: 'December invoices', project: 'Bookkeeping', client: 'Harbor Dental', color: '#2A78D6', startedAt: Date.now() - 1334e3, clientFirst: false } }); });
 const icon = await app.evaluate(() => globalThis.trackz.at());
 ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${Math.round(icon.x + icon.width / 2)},${Math.round(icon.y + icon.height / 2)})`);
 const [tip] = await Promise.all([app.waitForEvent('window', { timeout: 15_000 }).catch(() => null), app.evaluate(() => { globalThis.trackz.over(true); })]);
 check('what runs comes up over the icon', !!tip && await until(async () => /December invoices[\s\S]*Bookkeeping[\s\S]*0:22:/.test(await tip.evaluate(() => document.body.innerText)), 8000), icon);
-await new Promise((r) => setTimeout(r, 700)); shoot('2-over-the-icon');
+await new Promise((r) => setTimeout(r, 700)); shoot('3-over-the-icon');
 check('its menu', await app.evaluate(() => globalThis.trackz.menu().items.map((i) => i.label).filter(Boolean).join('|')) === 'Stop|Open Track Z|Open the website|Settings|Quit');
 check('no script errors', !errors.length, errors);
 
@@ -73,9 +91,16 @@ const phase = () => page.evaluate(() => window.trackz.update());
 check('it finds the new version and fetches it by itself', (await until(async () => ['ready', 'failed'].includes((await phase()).phase), 120_000)) && (await phase()).phase === 'ready' && (await phase()).version === NEW, await phase());
 check('and installs nothing before Restart is pressed', running() && settings().version === '0.0.1', settings());
 await page.evaluate(() => window.trackz.restart()).catch(() => undefined);
-for (let i = 1; i <= 6; i++) { await new Promise((r) => setTimeout(r, 1500)); shoot(`3-updating-${i}`); }
+for (let i = 1; i <= 6; i++) { await new Promise((r) => setTimeout(r, 1500)); shoot(`4-updating-${i}`); }
 check('Restart puts it in, and it opens again as the new version', await until(() => settings().version === NEW && running(), 90_000), [fs.existsSync(home) && settings(), running()]);
-await new Promise((r) => setTimeout(r, 4000)); shoot('4-updated');
+await new Promise((r) => setTimeout(r, 4000)); shoot('5-updated');
+// The pictures, for somebody who can only read what a run says: small, in lines of the log.
+for (const f of fs.readdirSync('shots').filter((x) => x.endsWith('.png'))) {
+    const small = path.resolve('shots', f.replace('.png', '.jpg'));
+    ps(`Add-Type -AssemblyName System.Drawing; $a=[System.Drawing.Image]::FromFile('${path.resolve('shots', f)}'); $b=New-Object System.Drawing.Bitmap $a; $b.Save('${small}', [System.Drawing.Imaging.ImageFormat]::Jpeg)`);
+    const s = fs.existsSync(small) ? fs.readFileSync(small).toString('base64') : '';
+    for (let i = 0; i * 8000 < s.length; i++) console.log(`PIC ${f} ${i} ${s.slice(i * 8000, (i + 1) * 8000)}`);
+}
 const log = path.join(home, 'track-z.log');
 if (bad && fs.existsSync(log)) console.log(fs.readFileSync(log, 'utf8').slice(-6000));
 

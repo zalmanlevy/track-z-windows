@@ -1,3 +1,9 @@
 {
-  "1.0.0": ["The first version"]
+  "1.0.0": ["The first version"],
+  "1.0.1": [
+    "More room for your entries: a smaller timer, and Settings and the website up in the title bar",
+    "Ctrl with + or - makes everything larger or smaller, and Ctrl 0 puts it back",
+    "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
+    "Check now shows that it is looking, and what it found"
+  ]
 }

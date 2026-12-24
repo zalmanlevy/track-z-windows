@@ -27,7 +27,8 @@ const waiting = []; // what it is told once it is
 // ── What is kept on this computer ──────────────────────────────────────────
 
 const file = (name) => path.join(app.getPath('userData'), name);
-const START = { keys: 'Control+Alt+T', login: true, away: true, taskbar: false, theme: 'auto', bounds: null, version: null };
+// It doesn't close when something else is clicked until that is asked for, and it is on the taskbar too (owner, Dec 24, 2026).
+const START = { keys: 'Control+Alt+T', login: true, away: false, taskbar: true, theme: 'auto', zoom: 1, bounds: null, version: null };
 let settings = START;
 function load() { try { settings = { ...START, ...JSON.parse(fs.readFileSync(file('settings.json'), 'utf8')) }; } catch { settings = { ...START }; } }
 function save(patch) {
@@ -46,7 +47,7 @@ function log(what, x) {
 // ── The window ─────────────────────────────────────────────────────────────
 
 const look = () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
-const buttons = () => ({ color: GROUND[look()], symbolColor: INK[look()], height: BAR });
+const buttons = () => ({ color: GROUND[look()], symbolColor: INK[look()], height: Math.round(BAR * settings.zoom) });
 function say(what, x) { if (win && ready) win.webContents.send(what, x); else waiting.push([what, x]); }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
@@ -83,19 +84,51 @@ function open(first) {
   win.removeMenu();
   win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://trackz/')) { e.preventDefault(); outside(url); } });
-  win.webContents.on('did-finish-load', () => { ready = true; win.webContents.send(win.isVisible() ? 'shown' : 'hidden'); for (const [what, x] of waiting.splice(0)) win.webContents.send(what, x); });
+  win.webContents.on('before-input-event', (e, k) => {
+    if (k.type !== 'keyDown' || !(k.control || k.meta) || k.alt || asking) return;
+    const to = /^[+=]$|^Add$/.test(k.key) ? 1 : /^[-_]$|^Subtract$/.test(k.key) ? -1 : k.key === '0' ? 0 : null;
+    if (to !== null) { e.preventDefault(); zoom(to); }
+  });
+  win.webContents.on('zoom-changed', (_, way) => zoom(way === 'in' ? 1 : -1)); // Ctrl and the wheel
+  win.webContents.on('did-finish-load', () => { sized(); ready = true; win.webContents.send(win.isVisible() ? 'shown' : 'hidden'); for (const [what, x] of waiting.splice(0)) win.webContents.send(what, x); });
   win.webContents.on('render-process-gone', (_, d) => { log('page gone', d); ready = false; if (d.reason !== 'clean-exit') setTimeout(() => win && !win.isDestroyed() && win.reload(), 500); });
   // Only the window closes. The icon stays, and so does a running timer.
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); hide(); } });
   // With no icon on the taskbar there is nothing to bring a minimized window back by.
-  win.on('minimize', () => { if (!settings.taskbar) hide(); });
+  win.on('minimize', () => { if (settings.taskbar) say('hidden'); else hide(); });
+  // By its icon there. A click on that takes the focus first, which may have just closed it: then it stays closed.
+  win.on('restore', () => { if (Date.now() - lost < 400) { lost = 0; win.minimize(); } else seen(); });
   let gone = null;
   win.on('blur', () => { clearTimeout(gone); if (settings.away) gone = setTimeout(() => { if (win.isVisible() && !win.isFocused() && !win.webContents.isDevToolsFocused()) { hide(); lost = Date.now(); } }, 80); });
   win.on('focus', () => clearTimeout(gone));
   const moved = () => { if (win.isVisible() && !win.isMaximized() && !win.isMinimized()) save({ bounds: win.getBounds() }); };
   win.on('moved', moved); win.on('resized', moved);
   void win.loadURL('app://trackz/');
-  if (first) win.once('ready-to-show', show);
+  win.once('ready-to-show', () => { if (first) show(); else if (stays()) win.minimize(); });
+}
+/** Whether its icon stays on the taskbar while it is closed: then it is minimized instead of gone. */
+const stays = () => WINDOWS && settings.taskbar;
+let toldAt = 0;
+function seen() { if (Date.now() - toldAt > 300) say('shown'); toldAt = Date.now(); }
+const ZOOMS = [0.75, 0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
+/** The words' size, and with it the window's own buttons and how small it may be. */
+function sized() {
+  win.webContents.setZoomFactor(settings.zoom);
+  win.setMinimumSize(Math.round(LEAST.width * settings.zoom), Math.round(LEAST.height * Math.min(settings.zoom, 1.15)));
+  if (WINDOWS) win.setTitleBarOverlay(buttons());
+}
+/** Ctrl with + and - makes everything larger and smaller, and 0 as it was (owner, Dec 24, 2026). The window grows along, up from its corner, or its lines would only wrap. */
+function zoom(way) {
+  const next = way ? ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.findIndex((z) => z >= settings.zoom - 0.001) + way))] : 1;
+  const by = next / settings.zoom;
+  if (by === 1) return;
+  save({ zoom: next });
+  sized();
+  if (win.isMaximized()) return;
+  const b = win.getBounds(), { workArea: a } = screen.getDisplayMatching(b);
+  const width = Math.min(Math.round(b.width * by), a.width), height = Math.min(Math.round(b.height * by), a.height);
+  win.setBounds({ width, height, x: Math.max(a.x, Math.min(b.x + b.width - width, a.x + a.width - width)), y: Math.max(a.y, Math.min(b.y + b.height - height, a.y + a.height - height)) });
+  save({ bounds: win.getBounds() });
 }
 /** When it last closed because something else was clicked. */
 let lost = 0;
@@ -104,9 +137,13 @@ function show() {
   if (win.isMinimized()) win.restore();
   if (!win.isMaximized() && !win.isVisible()) win.setBounds(place());
   win.show(); win.focus();
-  say('shown');
+  seen();
 }
-function hide() { if (win.isMinimized()) win.restore(); win.hide(); say('hidden'); }
+function hide() {
+  if (stays()) { if (!win.isMinimized()) win.minimize(); return; }
+  if (win.isMinimized()) win.restore();
+  win.hide(); say('hidden');
+}
 const toggle = () => (win.isVisible() && win.isFocused() ? hide() : show());
 /** Only the web, in the person's own browser. */
 function outside(url) { if (/^https:\/\//i.test(url) || (!app.isPackaged && url.startsWith('http://127.0.0.1:'))) void shell.openExternal(url); }
@@ -187,7 +224,9 @@ ipcMain.on('tall', (_, height) => {
 // ── The shortcut, and Windows' own settings ────────────────────────────────
 
 let taken = false;
+let asking = false; // new keys are being pressed, which are for the page
 function keys(on = true) {
+  asking = !on;
   globalShortcut.unregisterAll();
   if (!on) return;
   try { taken = !globalShortcut.register(settings.keys, toggle); } catch (err) { log('shortcut', err); taken = true; }
@@ -248,6 +287,8 @@ let news = null;
 function whatsNew() {
   const v = app.getVersion();
   if (settings.version && settings.version !== v) { let notes = []; try { notes = JSON.parse(fs.readFileSync(path.join(__dirname, 'notes.json'), 'utf8'))[v] ?? []; } catch { /* then it only says which */ } news = { version: v, notes }; }
+  // The first version began with these two the other way round.
+  if (settings.version === '1.0.0' && v !== '1.0.0') save({ away: START.away, taskbar: START.taskbar });
   if (settings.version !== v) save({ version: v });
 }
 
@@ -278,4 +319,4 @@ else {
 }
 
 // For the tests, which can't press an icon by the clock (test/).
-if (!app.isPackaged || process.env.TRACKZ_TEST) globalThis.trackz = { autoUpdater, state: () => state, menu, over, at: () => tray.getBounds(), forget: () => { clearInterval(watch); hover?.destroy(); hover = null; } };
+if (!app.isPackaged || process.env.TRACKZ_TEST) globalThis.trackz = { autoUpdater, state: () => state, menu, over, show, hide, at: () => tray.getBounds(), forget: () => { clearInterval(watch); hover?.destroy(); hover = null; } };
