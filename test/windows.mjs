@@ -89,10 +89,10 @@ check('no script errors', !errors.length, errors);
 await page.evaluate(() => window.trackz.look());
 const phase = () => page.evaluate(() => window.trackz.update());
 check('it finds the new version and fetches it by itself', (await until(async () => ['ready', 'failed'].includes((await phase()).phase), 120_000)) && (await phase()).phase === 'ready' && (await phase()).version === NEW, await phase());
-check('and installs nothing before Restart is pressed', running() && settings().version === '0.0.1', settings());
+check('and installs nothing before Install is pressed', running() && settings().version === '0.0.1', settings());
 await page.evaluate(() => window.trackz.restart()).catch(() => undefined);
 for (let i = 1; i <= 6; i++) { await new Promise((r) => setTimeout(r, 1500)); shoot(`4-updating-${i}`); }
-check('Restart puts it in, and it opens again as the new version', await until(() => settings().version === NEW && running(), 90_000), [fs.existsSync(home) && settings(), running()]);
+check('Install puts it in, and it opens again as the new version', await until(() => settings().version === NEW && running(), 90_000), [fs.existsSync(home) && settings(), running()]);
 await new Promise((r) => setTimeout(r, 4000)); shoot('5-updated');
 // The pictures, for somebody who can only read what a run says: small, in lines of the log.
 for (const f of fs.readdirSync('shots').filter((x) => x.endsWith('.png'))) {

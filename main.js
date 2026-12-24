@@ -79,7 +79,7 @@ function open(first) {
     // Windows draws minimize, maximize and close itself, over the page's own first row.
     titleBarStyle: 'hidden', titleBarOverlay: buttons(), backgroundColor: GROUND[look()], skipTaskbar: !settings.taskbar, fullscreenable: false,
     // Put away it still has to hear of a timer started on the phone, for the icon. It stands still then, so that costs next to nothing.
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false, zoomFactor: settings.zoom },
   });
   win.removeMenu();
   win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
@@ -166,7 +166,7 @@ function menu() {
   const { running, last, signedIn } = state;
   const short = (t) => (t.length > 34 ? `${t.slice(0, 33)}…` : t).replace(/&/g, '&&');
   return Menu.buildFromTemplate([
-    ...(update.phase === 'ready' ? [{ label: 'Restart to update', click: restart }, { type: 'separator' }] : []),
+    ...(update.phase === 'ready' ? [{ label: 'Install the update', click: restart }, { type: 'separator' }] : []),
     ...(signedIn && running ? [{ label: 'Stop', click: () => say('do', 'stop') }] : signedIn && last ? [{ label: `Start “${short(last)}”`, click: () => say('do', 'again') }] : []),
     { label: win.isVisible() ? 'Close Track Z' : 'Open Track Z', click: () => (win.isVisible() ? hide() : show()) },
     { label: 'Open the website', click: () => outside(SITE) },
@@ -255,7 +255,7 @@ ipcMain.on('theme', (_, t) => { if (!['auto', 'light', 'dark'].includes(t)) retu
 // ── Updating ───────────────────────────────────────────────────────────────
 // A look 30 seconds after it starts and every four hours. A new one is fetched
 // while the person goes on, with how far it is on screen, and is put in only when
-// they press Restart, in the installer's own window, never out of sight.
+// they press Install, in the installer's own window, never out of sight.
 
 function now(next) { update = next; say('update', update); }
 function check() { if (app.isPackaged && update.phase !== 'getting' && update.phase !== 'looking') autoUpdater.checkForUpdates().catch(() => undefined); }
