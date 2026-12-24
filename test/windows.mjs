@@ -46,7 +46,7 @@ const app = await _electron.launch({ executablePath: exe, env: { ...process.env,
 const page = await app.firstWindow();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-check('it opens, with its own screens', await until(async () => /Know where your time goes/.test(await page.evaluate(() => document.body.innerText)), 30_000), await page.evaluate(() => document.body.innerText).catch(String));
+check('it opens, with its own screens', await until(async () => /No account yet/.test(await page.evaluate(() => document.body.innerText)), 30_000), await page.evaluate(() => document.body.innerText).catch(String));
 const fonts = await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => /Geist/.test(f.family)).map((f) => f.status); });
 check('in its own letters', fonts.filter((x) => x === 'loaded').length >= 3 && !fonts.includes('error'), fonts);
 await new Promise((r) => setTimeout(r, 1500));
