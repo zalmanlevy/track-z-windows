@@ -5,5 +5,9 @@
     "Ctrl with + or - makes everything larger or smaller, and Ctrl 0 puts it back",
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
+  ],
+  "1.0.2": [
+    "A soft glow around what you type in, and buttons without shadows",
+    "The (i) says what you can type as soon as the mouse is on it"
   ]
 }
