@@ -90,9 +90,28 @@ await new Promise((r) => setTimeout(r, 700)); shoot('3-over-the-icon');
 check('its menu', await app.evaluate(() => globalThis.trackz.menu().items.map((i) => i.label).filter(Boolean).join('|')) === 'Stop|Open Track Z|Open the website|Settings|Quit');
 check('no script errors', !errors.length, errors);
 
+// ── What it takes, and the menu Windows has for a window ──
+const takes = async (when) => { const l = await app.evaluate(({ app }) => app.getAppMetrics().map((m) => [m.name || m.type, Math.round((m.memory.privateBytes ?? 0) / 1024), Math.round(m.memory.workingSetSize / 1024)])); console.log(`  --  memory ${when}: ${l.reduce((x, y) => x + y[1], 0)} MB of its own (${l.map((x) => `${x[0]} ${x[1]}`).join(', ')})`); return l; };
+await app.evaluate(() => { globalThis.trackz.forget(); globalThis.trackz.show(); }); await new Promise((r) => setTimeout(r, 1500)); const parts = await takes('open');
+check('no part of it is for a graphics card', !parts.some(([n, mb]) => /gpu/i.test(n) && mb > 40), parts);
+const at = await app.evaluate(({ BrowserWindow, screen }) => { const w = BrowserWindow.getAllWindows()[0], b = w.getBounds(); return screen.dipToScreenPoint({ x: b.x + 120, y: b.y + 14 }); });
+const native = `Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,int e); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string n); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);'`;
+const rightClick = () => /True/.test(ps(`${native}; [W.U]::SetCursorPos(${at.x},${at.y}) | Out-Null; [W.U]::mouse_event(8,0,0,0,0); [W.U]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 900; [W.U]::IsWindowVisible([W.U]::FindWindow('#32768', $null))`));
+const none = !rightClick(); shoot('3-right-click');
+await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].removeAllListeners('system-context-menu'); });
+if (rightClick()) { shoot('3-right-click-before'); check('a right-click on the top brings up no menu', none); } else console.log('  --  Windows’ menu can’t be seen from here, so its absence says nothing');
+keys('{ESC}');
+await app.evaluate(() => { globalThis.trackz.hide(); }); await new Promise((r) => setTimeout(r, 9000)); await takes('closed');
+
 // ── Updating ──
-await page.evaluate(() => window.trackz.look());
 const phase = () => page.evaluate(() => window.trackz.update());
+// By itself when the window is opened, at most once an hour.
+await until(async () => !['getting', 'looking'].includes((await phase()).phase), 120_000);
+await app.evaluate(() => { globalThis.looks = 0; globalThis.trackz.autoUpdater.on('checking-for-update', () => { globalThis.looks++; }); });
+const opened = async (ago) => { await app.evaluate((_, at) => { globalThis.trackz.hide(); globalThis.trackz.looked(at); globalThis.trackz.show(); }, Date.now() - ago * 60_000); await new Promise((r) => setTimeout(r, 2500)); return app.evaluate(() => globalThis.looks); };
+const twice = [await opened(20), await opened(61)]; check('opening the window looks for a new version, at most once an hour', twice.join() === '0,1', twice);
+await until(async () => !['getting', 'looking'].includes((await phase()).phase), 120_000);
+await page.evaluate(() => window.trackz.look());
 check('it finds the new version and fetches it by itself', (await until(async () => ['ready', 'failed'].includes((await phase()).phase), 120_000)) && (await phase()).phase === 'ready' && (await phase()).version === NEW, await phase());
 check('and installs nothing before Install is pressed', running() && settings().version === '0.0.1', settings());
 await page.evaluate(() => window.trackz.restart()).catch(() => undefined);

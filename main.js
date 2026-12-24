@@ -3,7 +3,7 @@
 // the website and put in `ui/`, so it opens with no internet. This file is the
 // rest: the icon, what comes up over it, its menu, the shortcut, Windows'
 // settings, and updating. It follows Math Pad X, which works the same way.
-const { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, screen, globalShortcut, shell, protocol } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, screen, session, globalShortcut, shell, protocol } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { autoUpdater } = require('electron-updater');
@@ -52,6 +52,8 @@ function say(what, x) { if (win && ready) win.webContents.send(what, x); else wa
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 // Its own address, so it has a place of its own to keep things in, and nothing else of the disk can be asked for.
+// One small window needs no graphics card, and the part of the program that talks to it is a good deal of what this takes (owner, Dec 24, 2026: 180 MB).
+app.disableHardwareAcceleration();
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 function serve() {
   const root = path.join(__dirname, 'ui');
@@ -95,20 +97,22 @@ function open(first) {
   // The X only closes the window, and the icon by the clock stays, unless it is asked in Settings to quit. A timer runs on either way.
   win.on('close', (e) => { if (quitting) return; e.preventDefault(); if (settings.stay) hide(); else setImmediate(() => app.quit()); /* Not in here: a close that is turned down calls the quitting off. */ });
   // With no icon on the taskbar there is nothing to bring a minimized window back by.
-  win.on('minimize', () => { if (settings.taskbar) say('hidden'); else hide(); });
+  win.on('minimize', () => { if (settings.taskbar) { say('hidden'); light(5000); } else hide(); });
   // By its icon there, which is a new one each time it opens and has to be told again that a timer runs.
   win.on('restore', seen);
   win.on('show', redraw);
   let gone = null;
-  win.on('blur', () => { clearTimeout(gone); if (settings.away) gone = setTimeout(() => { if (win.isVisible() && !win.isFocused() && !win.webContents.isDevToolsFocused()) { hide(); lost = Date.now(); } }, 80); });
+  win.on('blur', () => { light(5 * 60_000); clearTimeout(gone); if (settings.away) gone = setTimeout(() => { if (win.isVisible() && !win.isFocused() && !win.webContents.isDevToolsFocused()) { hide(); lost = Date.now(); } }, 80); });
   win.on('focus', () => clearTimeout(gone));
   const moved = () => { if (win.isVisible() && !win.isMaximized() && !win.isMinimized()) save({ bounds: win.getBounds() }); };
   win.on('moved', moved); win.on('resized', moved);
   void win.loadURL('app://trackz/');
-  win.once('ready-to-show', () => { if (first) show(); });
+  win.once('ready-to-show', () => { if (first) show(); else light(20_000); });
+  // Windows' own menu over the title bar is as large as the window, and all it can do there are buttons and edges for (owner, Dec 24, 2026).
+  win.on('system-context-menu', (e) => e.preventDefault());
 }
 let toldAt = 0;
-function seen() { if (Date.now() - toldAt > 300) say('shown'); toldAt = Date.now(); }
+function seen() { if (Date.now() - toldAt > 300) say('shown'); toldAt = Date.now(); if (due()) void check(); }
 const ZOOMS = [0.75, 0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
 /** The words' size, and with it the window's own buttons and how small it may be. */
 function sized() {
@@ -142,6 +146,33 @@ function show() {
 function hide() {
   if (win.isMinimized()) win.restore();
   win.hide(); say('hidden');
+  light(5000);
+}
+/**
+ * Closed, minimized or not used for a while, it takes less: what the page can make
+ * again, such as drawn letters and what it is done with, is let go of. It grows
+ * with use to several times what it needs. The page itself stays, as it hears at
+ * once of what is done on the phone or in a browser: that is what is left.
+ */
+let thin = null, soon = 0, slim = 0;
+function light(wait) {
+  // Of two reasons for it the sooner one counts: closing it also takes the focus away.
+  if (thin && soon <= Date.now() + wait) return;
+  clearTimeout(thin); soon = Date.now() + wait;
+  thin = setTimeout(async () => {
+    thin = null;
+    if (win.isDestroyed() || (win.isVisible() && win.isFocused())) return;
+    const d = win.webContents.debugger;
+    try {
+      if (d.isAttached()) return;
+      d.attach('1.3');
+      await d.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
+      await new Promise((r) => setTimeout(r, 300));
+      await d.sendCommand('HeapProfiler.collectGarbage');
+      slim++;
+    } catch (err) { log('memory', err); } finally { try { d.detach(); } catch { /* It never was. */ } }
+    light(30 * 60_000);
+  }, wait);
 }
 const toggle = () => (win.isVisible() && win.isFocused() ? hide() : show());
 /** Only the web, in the person's own browser. */
@@ -185,7 +216,7 @@ function stand() {
   tray.on('mouse-leave', () => { clearTimeout(soon); over(false); });
 }
 
-/** What runs and since when, over the icon while the mouse is on it. It has a window of its own, made the first time and given up after a minute without. */
+/** What runs and since when, over the icon while the mouse is on it. It has a window of its own, made when it is wanted and given up a little after. */
 let idle = null, watch = null;
 const WIDE = 336;
 function over(on) {
@@ -194,7 +225,7 @@ function over(on) {
     if (!hover) return;
     hover.webContents.send('hide'); hover.hide();
     clearTimeout(idle);
-    idle = setTimeout(() => { hover?.destroy(); hover = null; }, 60_000);
+    idle = setTimeout(() => { hover?.destroy(); hover = null; }, 15_000);
     return;
   }
   clearTimeout(idle);
@@ -252,12 +283,24 @@ ipcMain.on('open', (_, url) => outside(String(url)));
 ipcMain.on('theme', (_, t) => { if (!['auto', 'light', 'dark'].includes(t)) return; if (t !== settings.theme) save({ theme: t }); nativeTheme.themeSource = t === 'auto' ? 'system' : t; });
 
 // ── Updating ───────────────────────────────────────────────────────────────
-// A look 30 seconds after it starts and every four hours. A new one is fetched
+// A look 30 seconds after it starts, every four hours, and when the window is opened
+// with the last look over an hour ago (owner, Dec 24, 2026). A new one is fetched
 // while the person goes on, with how far it is on screen, and is put in only when
 // they press Install, in the installer's own window, never out of sight.
 
 function now(next) { update = next; say('update', update); }
-function check() { if (app.isPackaged && update.phase !== 'getting' && update.phase !== 'looking') autoUpdater.checkForUpdates().catch(() => undefined); }
+/** When it last looked, or started: that look has a time of its own. */
+let looked = Date.now();
+/** Whether opening the window is worth a look. One that failed, as with no internet, is tried again sooner. */
+const due = () => Date.now() - looked > (update.phase === 'failed' ? 5 : 60) * 60_000;
+/** Each look is as the first after starting: on a new connection, with nothing kept from the last. (On Dec 24, 2026 "Check now" didn't find a version that was a minute old, and it did once started again.) */
+async function check() {
+  if (update.phase === 'getting' || update.phase === 'looking') return;
+  looked = Date.now();
+  if (!app.isPackaged) return;
+  try { const s = session.fromPartition('electron-updater', { cache: false }); await Promise.all([s.closeAllConnections(), s.clearStorageData({ storages: ['cookies'] })]); } catch (err) { log('update session', err); }
+  autoUpdater.checkForUpdates().catch(() => undefined);
+}
 function restart() {
   if (update.phase !== 'ready') return;
   quitting = true;
@@ -318,4 +361,4 @@ else {
 }
 
 // For the tests, which can't press an icon by the clock (test/).
-if (!app.isPackaged || process.env.TRACKZ_TEST) globalThis.trackz = { autoUpdater, state: () => state, menu, over, show, hide, at: () => tray.getBounds(), forget: () => { clearInterval(watch); hover?.destroy(); hover = null; } };
+if (!app.isPackaged || process.env.TRACKZ_TEST) globalThis.trackz = { autoUpdater, light, slim: () => slim, looked: (at) => (at === undefined ? looked : (looked = at)), state: () => state, menu, over, show, hide, at: () => tray.getBounds(), forget: () => { clearInterval(watch); hover?.destroy(); hover = null; } };

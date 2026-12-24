@@ -6,6 +6,11 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.6": [
+    "Uses less memory, most of all while it is closed",
+    "Looks for a new version when you open the window, at most once an hour",
+    "No more large menu when you right-click the top"
+  ],
   "1.0.5": [
     "The X and the shortcut close the window, instead of minimizing it",
     "Choose in Settings whether it keeps running when closed"
