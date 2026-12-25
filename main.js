@@ -87,6 +87,8 @@ function open(first) {
   win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://trackz/')) { e.preventDefault(); outside(url); } });
   win.webContents.on('before-input-event', (e, k) => {
+    // As in a browser (owner, Dec 25, 2026). It isn't loaded anew, which would only close what is open: it reads what is new.
+    if (k.type === 'keyDown' && !k.alt && !asking && (k.key === 'F5' || ((k.control || k.meta) && k.key.toLowerCase() === 'r'))) { e.preventDefault(); if (!k.isAutoRepeat) say('do', 'refresh'); return; }
     if (k.type !== 'keyDown' || !(k.control || k.meta) || k.alt || asking) return;
     const to = /^[+=]$|^Add$/.test(k.key) ? 1 : /^[-_]$|^Subtract$/.test(k.key) ? -1 : k.key === '0' ? 0 : null;
     if (to !== null) { e.preventDefault(); zoom(to); }
@@ -215,9 +217,8 @@ function stand() {
   // A click on it takes the window's focus first, which may have just closed it: then it stays closed.
   tray.on('click', pressed);
   tray.on('right-click', () => { over(false); tray.popUpContextMenu(menu()); });
-  let soon = null;
-  tray.on('mouse-enter', () => { clearTimeout(soon); soon = setTimeout(() => over(true), 160); });
-  tray.on('mouse-leave', () => { clearTimeout(soon); over(false); });
+  tray.on('mouse-enter', () => { clearTimeout(coming); coming = setTimeout(() => over(true), 160); });
+  tray.on('mouse-leave', () => over(false));
 }
 
 /**
@@ -236,10 +237,13 @@ function pressed() {
 }
 
 /** What runs and since when, over the icon while the mouse is on it. It has a window of its own, made when it is wanted and given up a little after. */
-let idle = null, watch = null;
+let idle = null, watch = null, coming = null;
+/** It is to be there. Its page says how tall it is a moment after it is asked for, and until then a click may have sent it away: it came up all the same, and stayed (owner, Dec 25, 2026). */
+let wanted = false;
 const WIDE = 336;
 function over(on) {
-  clearInterval(watch);
+  clearInterval(watch); clearTimeout(coming);
+  wanted = on && !win.isVisible();
   if (!on) {
     if (!hover) return;
     hover.webContents.send('hide'); hover.hide();
@@ -248,8 +252,8 @@ function over(on) {
     return;
   }
   clearTimeout(idle);
-  if (win.isVisible()) return;
-  const send = () => hover?.webContents.send('show', { ...state, tracked: state.day === today() ? state.tracked : 0 });
+  if (!wanted) return;
+  const send = () => wanted && hover?.webContents.send('show', { ...state, tracked: state.day === today() ? state.tracked : 0 });
   if (!hover) {
     hover = new BrowserWindow({ width: WIDE, height: 150, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, webPreferences: { preload: path.join(__dirname, 'hover.js'), contextIsolation: true, sandbox: true, spellcheck: false } });
     hover.setAlwaysOnTop(true, 'pop-up-menu');
@@ -258,10 +262,16 @@ function over(on) {
     void hover.loadFile(path.join(__dirname, 'hover.html'));
   } else send();
   // The mouse can leave without the icon saying so, as when the icons hidden behind the arrow close.
-  watch = setInterval(() => { const p = screen.getCursorScreenPoint(), b = tray.getBounds(); if (b.width && (p.x < b.x - 4 || p.x > b.x + b.width + 4 || p.y < b.y - 4 || p.y > b.y + b.height + 4)) over(false); }, 400);
+  // Nor does Windows always tell where the icon is; then it goes by where the mouse was.
+  const from = screen.getCursorScreenPoint();
+  watch = setInterval(() => {
+    const p = screen.getCursorScreenPoint(), b = tray.getBounds();
+    const off = b.width ? p.x < b.x - 4 || p.x > b.x + b.width + 4 || p.y < b.y - 4 || p.y > b.y + b.height + 4 : Math.hypot(p.x - from.x, p.y - from.y) > 40;
+    if (off || win.isVisible()) over(false);
+  }, 400);
 }
 ipcMain.on('tall', (_, height) => {
-  if (!hover) return;
+  if (!hover || !wanted) return;
   const b = tray.getBounds(), { workArea: a } = screen.getDisplayNearestPoint({ x: b.x, y: b.y });
   const x = Math.round(Math.min(Math.max(b.x + b.width / 2 - WIDE / 2, a.x), a.x + a.width - WIDE));
   // Over the icon, or under it when the taskbar is at the top.
