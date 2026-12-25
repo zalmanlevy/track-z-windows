@@ -6,6 +6,7 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.12": ["A clearer icon by the clock: the logo in soft colors, and in full color with a red dot while a timer runs"],
   "1.0.11": [
     "A click on the icon by the clock closes the window when it is open",
     "The up and down arrows and Enter go through every list: tags, projects, clients and what you tracked before",

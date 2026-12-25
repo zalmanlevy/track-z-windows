@@ -185,7 +185,7 @@ function outside(url) { if (/^https:\/\//i.test(url) || (!app.isPackaged && url.
 // ── The icon by the clock ──────────────────────────────────────────────────
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-/** Grey, and in color while a timer runs (owner's pick, Dec 24, 2026). Whether the taskbar is dark is a choice of its own in Windows. */
+/** Faded, and in full color with a red dot while a timer runs (owner's pick, Dec 25, 2026). Whether the taskbar is dark is a choice of its own in Windows. */
 function icon() {
   const dark = nativeTheme.shouldUseDarkColorsForSystemIntegratedUI ?? nativeTheme.shouldUseDarkColors;
   return nativeImage.createFromPath(path.join(__dirname, 'assets', `tray-${state.running ? 'on' : 'off'}-${dark ? 'dark' : 'light'}.${WINDOWS ? 'ico' : 'png'}`));
