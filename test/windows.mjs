@@ -79,6 +79,8 @@ if (await until(async () => (await zoom()).focused, 4000)) {
 } else console.log('  --  the window can’t be given the keyboard here, so the shortcut wasn’t pressed');
 await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].minimize(); }); await until(async () => (await how()).down, 4000);
 await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].restore(); }); check('minimized, it opens by its icon on the taskbar', await until(async () => (await how()).shown, 5000), await how());
+await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].minimize(); }); await until(async () => (await how()).down, 4000); await app.evaluate(() => { globalThis.trackz.pressed(); });
+check('and by the one by the clock', await until(async () => { const h = await how(); return h.shown && !h.down; }, 5000), await how());
 
 // What comes up over the icon. A timer is pretended, as nobody is signed in here.
 await app.evaluate(({ ipcMain, BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.hide(); ipcMain.emit('tell', {}, { signedIn: true, day: '', tracked: 0, last: 'Invoices', running: { description: 'December invoices', project: 'Bookkeeping', client: 'Harbor Dental', color: '#2A78D6', startedAt: Date.now() - 1334e3, clientFirst: false } }); });
@@ -101,7 +103,17 @@ const rightClick = () => /True/.test(ps(`${native}; [W.U]::SetCursorPos(${at.x},
 const lg = await app.evaluate(({ BrowserWindow, screen }) => { const b = BrowserWindow.getAllWindows()[0].getBounds(); return screen.dipToScreenPoint({ x: b.x + 21, y: b.y + 18 }); });
 ps(`${native}; [W.U]::SetCursorPos(${lg.x},${lg.y}) | Out-Null; [W.U]::mouse_event(2,0,0,0,0); [W.U]::mouse_event(4,0,0,0,0)`);
 const menuIn = () => page.evaluate(() => document.querySelector('[role=menu]')?.innerText ?? ''); check('a click on the logo opens its menu', await until(async () => /Zoom[\s\S]*What’s new[\s\S]*Quit Track Z/.test(await menuIn()), 5000), await menuIn()); shoot('3-logo');
-await page.keyboard.press('Escape'); await until(async () => !(await menuIn()), 3000);
+// A click on the bar beside it, by the name and further on, closes it: with the menu shut, Windows keeps those for moving the window.
+const click = async (x, y) => { const c = await app.evaluate(({ BrowserWindow, screen }, [x, y]) => { const b = BrowserWindow.getAllWindows()[0].getBounds(); return screen.dipToScreenPoint({ x: b.x + x, y: b.y + y }); }, [x, y]); ps(`${native}; [W.U]::SetCursorPos(${c.x},${c.y}) | Out-Null; [W.U]::mouse_event(2,0,0,0,0); [W.U]::mouse_event(4,0,0,0,0)`); };
+for (const [where, x] of [['by its name', 62], ['right next to it', 130]]) { if (!(await menuIn())) { await click(21, 18); await until(async () => !!(await menuIn()), 4000); } await click(x, 18); check(`a click on the bar ${where} closes the menu`, await until(async () => !(await menuIn()), 3000), await menuIn()); }
+// The icon by the clock, clicked for real where it can be: it closes the window, and opens it.
+await app.evaluate(() => { globalThis.trackz.show(); }); await new Promise((r) => setTimeout(r, 1200));
+const onIcon = () => { ps(`${native}; [W.U]::SetCursorPos(${Math.round(ic.x)},${Math.round(ic.y)}) | Out-Null; Start-Sleep -Milliseconds 150; [W.U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60; [W.U]::mouse_event(4,0,0,0,0)`); };
+const ic = await app.evaluate(({ screen }) => { const b = globalThis.trackz.at(); return screen.dipToScreenPoint({ x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }); });
+onIcon();
+if (await until(async () => !(await how()).shown, 4000)) { console.log('  ok  a click on the icon closes the window'); await new Promise((r) => setTimeout(r, 900)); onIcon(); check('and another opens it', await until(async () => (await how()).shown, 4000), await how()); }
+else { shoot('3-icon'); console.log(`  --  the icon was clicked at ${ic.x},${ic.y} and nothing came of it: it may be behind the arrow here`); }
+await app.evaluate(() => { globalThis.trackz.show(); }); await new Promise((r) => setTimeout(r, 600));
 const none = !rightClick(); shoot('3-right-click');
 await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].removeAllListeners('system-context-menu'); });
 if (rightClick()) { shoot('3-right-click-before'); check('a right-click on the top brings up no menu', none); } else console.log('  --  Windows’ menu can’t be seen from here, so its absence says nothing');

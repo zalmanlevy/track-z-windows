@@ -102,8 +102,8 @@ function open(first) {
   win.on('restore', seen);
   win.on('show', redraw);
   let gone = null;
-  win.on('blur', () => { light(5 * 60_000); clearTimeout(gone); if (settings.away) gone = setTimeout(() => { if (win.isVisible() && !win.isFocused() && !win.webContents.isDevToolsFocused()) { hide(); lost = Date.now(); } }, 80); });
-  win.on('focus', () => clearTimeout(gone));
+  win.on('blur', () => { front = false; left = Date.now(); light(5 * 60_000); clearTimeout(gone); if (settings.away) gone = setTimeout(() => { if (win.isVisible() && !win.isFocused() && !win.webContents.isDevToolsFocused()) { hide(); lost = Date.now(); } }, 80); });
+  win.on('focus', () => { front = true; clearTimeout(gone); });
   const moved = () => { if (win.isVisible() && !win.isMaximized() && !win.isMinimized()) save({ bounds: win.getBounds() }); };
   win.on('moved', moved); win.on('resized', moved);
   void win.loadURL('app://trackz/');
@@ -136,16 +136,19 @@ function zoom(way) {
 }
 /** When it last closed because something else was clicked. */
 let lost = 0;
+/** In use: brought up, and nothing else clicked since. And when something else was. */
+let front = false, left = 0;
 function show() {
   over(false);
   if (win.isMinimized()) win.restore();
   if (!win.isMaximized() && !win.isVisible()) win.setBounds(place());
-  win.show(); win.focus();
+  win.show(); win.focus(); front = true;
   seen();
 }
 /** Closed, by the X, the shortcut or a click elsewhere: gone from the taskbar too, and only the icon by the clock is left (owner, Dec 24, 2026: not minimized, and not quit). */
 function hide() {
   if (win.isMinimized()) win.restore();
+  front = false; left = 0;
   win.hide(); say('hidden');
   light(5000);
 }
@@ -210,11 +213,26 @@ function stand() {
   tray = new Tray(icon());
   drawn = '';
   // A click on it takes the window's focus first, which may have just closed it: then it stays closed.
-  tray.on('click', () => { over(false); if (Date.now() - lost > 400) toggle(); lost = 0; });
+  tray.on('click', pressed);
   tray.on('right-click', () => { over(false); tray.popUpContextMenu(menu()); });
   let soon = null;
   tray.on('mouse-enter', () => { clearTimeout(soon); soon = setTimeout(() => over(true), 160); });
   tray.on('mouse-leave', () => { clearTimeout(soon); over(false); });
+}
+
+/**
+ * A click on the icon closes the window while it is in use, and brings it up when
+ * it isn't, as the buttons on Windows' taskbar do (owner, Dec 25, 2026). The click
+ * itself has taken the keyboard from it by then, so what counts is whether it had
+ * it until just now: asked whether it is focused, it was opened again instead of
+ * closed. The two seconds are for an icon behind the arrow, which takes a click
+ * of its own first.
+ */
+function pressed() {
+  over(false);
+  const closed = Date.now() - lost < 700; lost = 0;
+  if (closed) return;
+  if (win.isVisible() && !win.isMinimized() && (front || Date.now() - left < 2000)) hide(); else show();
 }
 
 /** What runs and since when, over the icon while the mouse is on it. It has a window of its own, made when it is wanted and given up a little after. */
@@ -372,4 +390,4 @@ else {
 }
 
 // For the tests, which can't press an icon by the clock (test/).
-if (!app.isPackaged || process.env.TRACKZ_TEST) globalThis.trackz = { autoUpdater, light, slim: () => slim, looked: (at) => (at === undefined ? looked : (looked = at)), state: () => state, menu, over, show, hide, at: () => tray.getBounds(), forget: () => { clearInterval(watch); hover?.destroy(); hover = null; } };
+if (!app.isPackaged || process.env.TRACKZ_TEST) globalThis.trackz = { autoUpdater, pressed, away: (ago) => { front = false; left = Date.now() - ago; }, light, slim: () => slim, looked: (at) => (at === undefined ? looked : (looked = at)), state: () => state, menu, over, show, hide, at: () => tray.getBounds(), forget: () => { clearInterval(watch); hover?.destroy(); hover = null; } };
