@@ -6,6 +6,7 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.10": ["An open group is easy to see: its entries are in a block of their project’s color, each with its time"],
   "1.0.9": [
     "Your entries are easier to read: thicker letters, a little further apart",
     "Everything you can type in is a grey box now, also when you add or edit time"
