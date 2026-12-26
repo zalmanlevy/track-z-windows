@@ -6,6 +6,11 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.14": [
+    "Typing finds your projects first, the ones you use most lately on top, and then what you did before with those words in it",
+    "An x in the box clears what you typed",
+    "Time without a description says “+ Add description”, in the list and while it runs"
+  ],
   "1.0.13": [
     "Right-click an entry, in the list or on the calendar, to edit it, change its project or tags, duplicate it or delete it",
     "Refresh with Ctrl+R, or in the menu under the logo, which moves while it does",
