@@ -6,6 +6,7 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.15": ["The x that clears what you typed is softer: thinner, and a paler grey"],
   "1.0.14": [
     "Typing finds your projects first, the ones you use most lately on top, and then what you did before with those words in it",
     "An x in the box clears what you typed",
