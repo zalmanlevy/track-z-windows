@@ -6,6 +6,11 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.17": [
+    "An x puts the list of favorites and recents away",
+    "That list is shorter, so more of your entries stay in sight",
+    "It stays open when the mouse passes over the (i) on the way down to it"
+  ],
   "1.0.16": [
     "Click the empty box and your favorites and what you did last are right there: one click starts it",
     "A star keeps something in your favorites, the same ones as on your phone and the website. Edit puts them in order, and adds or deletes them",
