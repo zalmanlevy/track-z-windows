@@ -6,6 +6,11 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.16": [
+    "Click the empty box and your favorites and what you did last are right there: one click starts it",
+    "A star keeps something in your favorites, the same ones as on your phone and the website. Edit puts them in order, and adds or deletes them",
+    "The Start button has a softer color"
+  ],
   "1.0.15": ["The x that clears what you typed is softer: thinner, and a paler grey"],
   "1.0.14": [
     "Typing finds your projects first, the ones you use most lately on top, and then what you did before with those words in it",
