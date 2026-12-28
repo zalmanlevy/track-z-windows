@@ -6,6 +6,7 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.20": ["Messages such as “Entry deleted” are solid, so what is under them no longer shows through"],
   "1.0.19": [
     "The row you are on with the arrow keys is a soft blue, and says that Enter takes it",
     "Search boxes are as round as the buttons around them"
