@@ -6,6 +6,10 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.19": [
+    "The row you are on with the arrow keys is a soft blue, and says that Enter takes it",
+    "Search boxes are as round as the buttons around them"
+  ],
   "1.0.18": ["The box you type in lines up with the corners around it, and the timer takes a little less room"],
   "1.0.17": [
     "An x puts the list of favorites and recents away",
