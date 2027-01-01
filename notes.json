@@ -6,6 +6,11 @@
     "It has an icon on the taskbar, and stays open when you click somewhere else. Both can be changed in Settings",
     "Check now shows that it is looking, and what it found"
   ],
+  "1.0.21": [
+    "Type a time any way you like: 245, 2:45p, 14:45, 20m ago, yesterday 4pm. Or pick it from the list under it, which says how long that makes it",
+    "“Since” opens right under the clock, and Enter or a click is all it takes",
+    "A new calendar for picking a day, where the month and the year can be picked too"
+  ],
   "1.0.20": ["Messages such as “Entry deleted” are solid, so what is under them no longer shows through"],
   "1.0.19": [
     "The row you are on with the arrow keys is a soft blue, and says that Enter takes it",
